@@ -1,6 +1,6 @@
 # Maintainer: Erox <matrixsngh@gmail.com>
 pkgname=apex-clips
-pkgver=0.2.0
+pkgver=0.2.2
 pkgrel=1
 pkgdesc="Game clipping and screenshots for Linux"
 arch=(x86_64)

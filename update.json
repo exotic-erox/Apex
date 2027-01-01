@@ -1,6 +1,6 @@
 {
-  "stable": "0.2.0",
-  "stable_notes": "First release",
+  "stable": "0.2.2",
+  "stable_notes": "Updater release",
   "beta": "",
   "beta_notes": "",
   "rollout_percent": 100,

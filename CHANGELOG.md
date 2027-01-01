@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.2.2]
 ### Added
 - In-app updates with stable and beta channels, staged rollout and undo
 - Right-click a clip to favorite it, shrink it to 10 MB, copy its path or restore it from trash

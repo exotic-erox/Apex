@@ -14,9 +14,12 @@ The script:
 If you use rustup, check `rustc --version` and run `rustup update` if it is older than 1.85.
 
 ## Update
-Apex tells you when a new version is ready. Open **Settings > General > Updates** and press **Update**. A terminal shows the progress and asks for your password if new packages are needed.
+Close Apex, then:
 
-Package installs update through the package manager instead.
+    git pull
+    bash install.sh
+
+Clips and settings are kept.
 
 ## Remove
     bash uninstall.sh            # keeps clips, settings and the speech model

@@ -3,7 +3,8 @@
 ## Clips and recordings
 - **Replay:** press Start replay. Apex keeps the last N seconds and saves them only when you ask.
 - **Long recording:** records everything until you press Stop. Bookmark moments as you go.
-- **Editing:** click a clip, drag the green handles, then use the Export tab.
+- **Editing:** click a clip, drag the green handles, then use the Export tab. Top and bottom captions there apply to video and GIF exports.
+- **Several at once:** Ctrl+click clips to merge, favorite or trash them together.
 
 ## Global keybinds (Hyprland)
 | Action | Default |
@@ -13,11 +14,12 @@
 | Start or stop replay | Alt + F8 |
 | Screenshot | F7 |
 | Bookmark recording | Alt + F9 |
+| Clip the last 10 / 30 / 60 seconds | Alt + F10 / F11 / F12 |
 
 Change them under **Keybinds**. Apex registers them when it opens; if you reload Hyprland, reopen Apex.
 Recording, replay and bookmark keys need Apex to be running.
 
-On other compositors, bind these commands yourself: `apex save`, `apex record`, `apex replay`, `apex bookmark`, `apex shot`.
+On other compositors, bind these commands yourself: `apex save`, `apex save10`, `apex save30`, `apex save60`, `apex record`, `apex replay`, `apex bookmark`, `apex shot`.
 
 ## Keys inside Apex
 | Keys | Action |

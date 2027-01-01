@@ -2,7 +2,7 @@
 
 A game clipper for Linux. It keeps the last stretch of your game in memory, and you save it with a key when something good happens. You can also save by voice or by clapping.
 
-It comes with a trim editor, a screenshot tool and a library for your clips. Recording is done by [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder).
+It comes with a trim editor, a screenshot tool and a library for your clips. You can save just the last 10, 30 or 60 seconds, add captions to clips and GIFs, and merge several clips into a montage. Recording is done by [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder).
 
 This is the first release, so some things will break. Please open an issue when they do.
 
