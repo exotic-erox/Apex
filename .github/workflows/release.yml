@@ -1,0 +1,22 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust vosk-api github-cli
+      - uses: actions/checkout@v4
+      - name: Tag must match Cargo.toml
+        run: grep -qxE "version *= *\"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: cargo test --locked
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flag=""; case "$GITHUB_REF_NAME" in *-beta.*) flag=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes $flag

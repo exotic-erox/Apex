@@ -1,0 +1,8 @@
+{
+  "stable": "0.2.0",
+  "stable_notes": "First release",
+  "beta": "",
+  "beta_notes": "",
+  "rollout_percent": 100,
+  "required_below": ""
+}

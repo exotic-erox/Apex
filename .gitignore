@@ -1,0 +1,6 @@
+target/
+pkg/
+*.pkg.tar.zst
+*.tar.gz
+PUBLISHING.md
+COMMIT.txt
