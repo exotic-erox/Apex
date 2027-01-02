@@ -1,6 +1,6 @@
 [package]
 name="apex"
-version="0.2.2"
+version="0.2.8-beta.1"
 license="GPL-3.0-only"
 description="Instant replay, clipping and screenshots for Linux games"
 repository="https://github.com/exotic-erox/apex"
@@ -15,3 +15,7 @@ sha2="0.10"
 [features]
 default=["voice"]
 voice=["dep:vosk"]
+[profile.release]
+lto="thin"
+codegen-units=1
+strip=true

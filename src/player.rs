@@ -7,7 +7,7 @@ const W: usize = 640;
 const H: usize = 360;
 
 /// ffmpeg decodes frames for the preview; ffplay plays the sound.
-pub struct Player { peaks: Vec<f32>, peaks_rx: Option<mpsc::Receiver<Vec<f32>>>, hist: Vec<(f64, f64)>, at: usize, looping: bool, pub tracks: usize, pub vol: [u32; 2], extra: Option<Child>, live: bool, pub marks: Vec<f64>, pub path: PathBuf, pub len: f64, pub start: f64, pub end: f64, pub pos: f64, from: f64, frames: u32, video: Option<Child>, audio: Option<Child>, rx: Option<mpsc::Receiver<Vec<u8>>>, tex: Option<egui::TextureHandle>, drag: u8, strip: Vec<egui::TextureHandle>, strip_rx: Option<mpsc::Receiver<egui::ColorImage>> }
+pub struct Player { pub edit: crate::edit::Edit, peaks: Vec<f32>, peaks_rx: Option<mpsc::Receiver<Vec<f32>>>, hist: Vec<(f64, f64)>, at: usize, looping: bool, pub tracks: usize, pub vol: [u32; 2], extra: Option<Child>, live: bool, pub marks: Vec<f64>, pub path: PathBuf, pub len: f64, pub start: f64, pub end: f64, pub pos: f64, from: f64, frames: u32, video: Option<Child>, audio: Option<Child>, rx: Option<mpsc::Receiver<Vec<u8>>>, tex: Option<egui::TextureHandle>, drag: u8, strip: Vec<egui::TextureHandle>, strip_rx: Option<mpsc::Receiver<egui::ColorImage>> }
 
 fn kill(c: &mut Option<Child>) { if let Some(mut c) = c.take() { let _ = c.kill(); let _ = c.wait(); } }
 impl Drop for Player { fn drop(&mut self) { self.pause() } }
@@ -23,7 +23,7 @@ impl Player {
             let s: Vec<f32> = o.stdout.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs() as f32 / 32768.0).collect();
             let _ = wtx.send(s.chunks((s.len() / 160).max(1)).map(|c| (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt()).collect());
         });
-        let mut p = Player { peaks: Vec::new(), peaks_rx: Some(wrx), hist: vec![(0.0, len)], at: 0, looping: false, tracks, vol: [100; 2], extra: None, live: false, marks: crate::clipping::marks(path), path: path.into(), len, start: 0.0, end: len, pos: 0.0, from: 0.0, frames: 0, video: None, audio: None, rx: None, tex: None, drag: 0, strip: Vec::new(), strip_rx: None };
+        let mut p = Player { edit: Default::default(), peaks: Vec::new(), peaks_rx: Some(wrx), hist: vec![(0.0, len)], at: 0, looping: false, tracks, vol: [100; 2], extra: None, live: false, marks: crate::clipping::marks(path), path: path.into(), len, start: 0.0, end: len, pos: 0.0, from: 0.0, frames: 0, video: None, audio: None, rx: None, tex: None, drag: 0, strip: Vec::new(), strip_rx: None };
         // filmstrip for the timeline, decoded off the UI thread
         let (tx, rx) = mpsc::channel();
         let file = p.path.clone();
@@ -79,9 +79,9 @@ impl Player {
         let (area, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click());
         let h = area.height().min(area.width() * 9.0 / 16.0);
         let r = Rect::from_center_size(area.center(), vec2(h * 16.0 / 9.0, h));
-        ui.painter().rect_filled(r, 10, Color32::from_rgb(8, 8, 9));
-        if let Some(t) = &self.tex { egui::Image::new(t).corner_radius(10).paint_at(ui, r); }
-        ui.painter().rect_stroke(r, 10, Stroke::new(1.0_f32, LINE), egui::StrokeKind::Inside);
+        ui.painter().rect_filled(r, 0, Color32::from_rgb(8, 8, 9));
+        if let Some(t) = &self.tex { egui::Image::new(t).paint_at(ui, r); }
+        crate::style::clip_corners(ui.painter(), r, 18.0, Color32::BLACK);
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.toggle() }
     }
     pub fn timeline(&mut self, ui: &mut egui::Ui) {
@@ -125,6 +125,12 @@ impl Player {
         p.rect_filled(right, egui::CornerRadius { nw: 0, sw: 0, ne: 5, se: 5 }, GREEN);
         for h in [left, right] { p.vline(h.center().x, h.center().y - 8.0..=h.center().y + 8.0, Stroke::new(1.5_f32, Color32::BLACK)); }
         for &m in &self.marks { p.circle_filled(pos2(x(m), strip.top() - 3.0), 3.5, RED); }
+        for &(from, to) in &self.edit.parts { p.rect_filled(Rect::from_min_max(pos2(x(from), strip.top() - 5.0), pos2(x(to), strip.top() - 2.0)), 0, GREEN.gamma_multiply(0.6)); }
+        for f in &self.edit.fx {
+            let col = match f.kind { crate::edit::Kind::Zoom => Color32::from_rgb(237, 239, 241), crate::edit::Kind::Slow => GREEN, crate::edit::Kind::Freeze => RED, crate::edit::Kind::Text(..) => Color32::from_rgb(134, 140, 148) };
+            let end = if f.kind == crate::edit::Kind::Freeze { f.at } else { (f.at + f.len).min(len) };
+            crate::style::chamfer(p, Rect::from_min_max(pos2(x(f.at), strip.bottom() - 8.0), pos2(x(end).max(x(f.at) + 7.0), strip.bottom() - 2.0)), 3.0, col, Stroke::NONE);
+        }
         let head = x(self.pos);
         p.vline(head, track.top() + 8.0..=full.bottom(), Stroke::new(1.5_f32, Color32::WHITE));
         p.circle_filled(pos2(head, track.top() + 8.0), 5.0, Color32::WHITE);

@@ -1,7 +1,8 @@
 # Third-party notices
 
 ## Bundled
-- **Geist and Geist Mono** fonts, Copyright (c) 2023 Vercel, in collaboration with basement.studio. SIL Open Font License 1.1: [fonts/OFL.txt](fonts/OFL.txt).
+- **Geist Mono** font, Copyright (c) 2023 Vercel, in collaboration with basement.studio. SIL Open Font License 1.1: [fonts/OFL.txt](fonts/OFL.txt).
+- **Barlow** fonts, Copyright 2017 The Barlow Project Authors, and **Chakra Petch**, Copyright 2018 The Chakra Petch Project Authors. SIL Open Font License 1.1: [fonts/OFL.txt](fonts/OFL.txt).
 
 ## Linked at run time
 - **Vosk API** (`libvosk`), Apache-2.0, https://alphacephei.com/vosk/

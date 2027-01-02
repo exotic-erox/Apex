@@ -2,6 +2,22 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
+## [0.2.8-beta.1]
+### Added
+- Game profiles, command palette (Ctrl+K), stats page and voice history
+- Multi-cut, punch-in, slow-mo, freeze frame and timed text in the editor
+- Apex signature on exported videos and GIFs (can be turned off)
+- Clips named by game, date and time; hover preview; low disk warning
+
+### Changed
+- New faceted layout, Barlow and Chakra Petch fonts, new popup and editor
+- Voice trigger needs 90 to 97% certainty and passes a second check; claps must be short and sharp
+- Discord activity shows the game, session clip count and a Get Apex button
+
+### Fixed
+- One unreadable file no longer stops new thumbnails from loading
+- Game detection and library scans no longer stall the interface
+
 ## [0.2.2]
 ### Added
 - In-app updates with stable and beta channels, staged rollout and undo

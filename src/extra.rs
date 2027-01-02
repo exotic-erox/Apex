@@ -51,9 +51,25 @@ pub fn bind(list: &[String]) -> Result<(), String> {
 #[test]
 fn binds_are_validated() { assert_eq!(split("ALT, F7"), Some(("ALT", "F7"))); assert!(split(", F8\") os.execute(\"x").is_none()); }
 
-/// One small file per extra setting.
-pub fn opt(name: &str, default: &str) -> String { fs::read_to_string(conf().with_file_name(name)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| default.into()) }
-pub fn set_opt(name: &str, v: &str) -> Result<(), String> { fs::create_dir_all(conf().parent().unwrap()).and_then(|_| fs::write(conf().with_file_name(name), v)).map_err(|e| e.to_string()) }
+/// One small file per extra setting, cached briefly because the UI asks every frame.
+static CACHE: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, (std::time::Instant, Option<String>)>>> = std::sync::LazyLock::new(Default::default);
+pub fn opt(name: &str, default: &str) -> String {
+    let path = conf().with_file_name(name);
+    let read = || fs::read_to_string(&path).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let found = match CACHE.lock() {
+        Ok(mut c) => match c.get(&path).filter(|e| e.0.elapsed().as_millis() < 700) {
+            Some(e) => e.1.clone(),
+            None => { let v = read(); c.insert(path.clone(), (std::time::Instant::now(), v.clone())); v }
+        },
+        Err(_) => read(),
+    };
+    found.unwrap_or_else(|| default.into())
+}
+pub fn set_opt(name: &str, v: &str) -> Result<(), String> {
+    let path = conf().with_file_name(name);
+    if let Ok(mut c) = CACHE.lock() { c.remove(&path); }
+    fs::create_dir_all(conf().parent().unwrap()).and_then(|_| fs::write(path, v)).map_err(|e| e.to_string())
+}
 pub fn rename(from: &std::path::Path, name: &str) -> Result<(), String> {
     let ext = from.extension().unwrap_or_default().to_string_lossy();
     let to = from.with_file_name(format!("{name}.{ext}"));
@@ -64,12 +80,13 @@ pub fn rename(from: &std::path::Path, name: &str) -> Result<(), String> {
 }
 
 /// Apex's own popup (needs Quickshell for a real overlay); the system notifier is only a fallback.
-pub fn toast(title: &str, text: &str) {
+pub fn toast(title: &str, text: &str) { toast_with(title, text, None) }
+pub fn toast_with(title: &str, text: &str, picture: Option<&std::path::Path>) {
     let dir = home().join(".cache/apex");
     let (qml, logo) = (dir.join("toast.qml"), dir.join("logo.png"));
     let ready = fs::create_dir_all(&dir).and_then(|_| fs::write(&qml, include_str!("../toast.qml"))).and_then(|_| fs::write(&logo, include_bytes!("../apex.png")));
-    let shown = ready.is_ok() && Command::new("qs").arg("-p").arg(&qml).env("APEX_TITLE", title).env("APEX_TEXT", text).env("APEX_LOGO", &logo).spawn().is_ok();
-    if !shown { let _ = Command::new("notify-send").args([title, text]).spawn(); }
+    let shown = ready.is_ok() && Command::new("qs").arg("-p").arg(&qml).env("APEX_TITLE", title).env("APEX_TEXT", text).env("APEX_LOGO", &logo).env("APEX_THUMB", picture.map(uri).unwrap_or_default()).spawn().is_ok();
+    if !shown { let _ = Command::new("notify-send").args(["-a", "Apex", "-i"]).arg(picture.unwrap_or(&logo)).args([title, text]).spawn(); }
 }
 
 /// The English speech model has no Hindi words, so match Hinglish by how it sounds.

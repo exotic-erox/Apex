@@ -56,21 +56,26 @@ pub fn check() -> Result<(), String> {
     Err("Discord did not answer on any socket".into())
 }
 fn activity((top, state, image, text): &Show, since: u64) -> String {
+    let game = image != "apex";
+    let mut assets = serde_json::json!({ "large_image": image, "large_text": text });
+    if game { (assets["small_image"], assets["small_text"]) = ("apex".into(), "Clipped with Apex".into()); }
     // status_display_type 2: the member list names the game instead of the app
-    let show = if image == "apex" { 0 } else { 2 };
-    let small = if image == "apex" { "" } else { r#","small_image":"apex","small_text":"Clipped with Apex""# };
-    format!(r#"{{"cmd":"SET_ACTIVITY","nonce":"{since}","args":{{"pid":{},"activity":{{"type":0,"status_display_type":{show},"details":"{top}","state":"{state}","timestamps":{{"start":{since}}},"assets":{{"large_image":"{image}","large_text":"{text}"{small}}}}}}}}}"#, std::process::id())
+    serde_json::json!({ "cmd": "SET_ACTIVITY", "nonce": since.to_string(), "args": { "pid": std::process::id(), "activity": {
+        "type": 0, "status_display_type": if game { 2 } else { 0 }, "details": top, "state": state, "timestamps": { "start": since }, "assets": assets,
+        "buttons": [{ "label": "Get Apex", "url": "https://github.com/exotic-erox/apex" }]
+    } } }).to_string()
 }
 impl Default for Presence {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel::<Show>();
         std::thread::spawn(move || {
-            let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+            let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+            let mut since = now();
             let (mut sock, mut state, mut sent) = (None::<UnixStream>, Show::default(), Instant::now());
             let mut changed = false;
             loop {
                                 match rx.recv_timeout(Duration::from_secs(5)) {
-                    Ok(s) => { changed |= s != state; state = s; }
+                    Ok(s) => { changed |= s != state; if s.2 != state.2 { since = now(); } state = s; }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(_) => {}
                 }

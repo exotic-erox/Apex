@@ -1,8 +1,8 @@
 {
   "stable": "0.2.2",
   "stable_notes": "Updater release",
-  "beta": "",
-  "beta_notes": "",
+  "beta": "0.2.8-beta.1",
+  "beta_notes": "New look, editor effects, game profiles, stricter voice trigger",
   "rollout_percent": 100,
   "required_below": ""
 }

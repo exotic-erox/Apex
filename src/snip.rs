@@ -62,11 +62,14 @@ impl Snip {
         if copy {
             let mut c = Command::new("wl-copy").args(["--type", "image/png"]).stdin(Stdio::piped()).spawn().map_err(|e| format!("wl-copy: {e}"))?;
             c.stdin.take().ok_or("No clipboard pipe")?.write_all(png.get_ref()).map_err(|e| e.to_string())?;
-            extra::toast("Screenshot copied", "Paste it with Ctrl+V");
+            let shot = home().join(".cache/apex/last-shot.png");
+            let kept = fs::write(&shot, png.get_ref()).is_ok();
+            extra::toast_with("Screenshot copied", "Paste it with Ctrl+V", kept.then_some(shot.as_path()));
         } else {
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-            fs::write(folders::sub("Screenshots").join(format!("Shot_{t}.png")), png.get_ref()).map_err(|e| e.to_string())?;
-            extra::toast("Screenshot saved", "Find it under Screenshots");
+            let shot = folders::sub("Screenshots").join(format!("Shot_{t}.png"));
+            fs::write(&shot, png.get_ref()).map_err(|e| e.to_string())?;
+            extra::toast_with("Screenshot saved", "Find it under Screenshots", Some(&shot));
         }
         Ok(())
     }

@@ -29,10 +29,10 @@ pub fn current() -> Option<Game> {
     let run = |a: &str| Command::new("hyprctl").arg(a).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     find(&(run("activewindow") + &run("clients")))
 }
-pub fn log() {
+pub fn log(game: Option<&str>) {
     if extra::opt("tags", "on") != "on" { return }
-    let Some(g) = current() else { return };
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(file()) { let _ = writeln!(f, "{} {}", secs(SystemTime::now()), g.name); }
+    let Some(name) = game else { return };
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(file()) { let _ = writeln!(f, "{} {}", secs(SystemTime::now()), name); }
 }
 fn nearest(log: &str, at: u64) -> Option<String> {
     log.lines().filter_map(|l| l.split_once(' ')).filter_map(|(t, g)| Some((t.parse::<u64>().ok()?.abs_diff(at), g))).filter(|x| x.0 <= 15).min_by_key(|x| x.0).map(|x| x.1.to_string())

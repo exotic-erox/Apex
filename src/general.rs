@@ -37,24 +37,10 @@ pub fn tidy() {
 }
 
 impl App {
-    fn newest_clip() -> Option<(std::time::SystemTime, PathBuf)> {
-        fs::read_dir(folders::sub("Clips")).into_iter().flatten().flatten()
-            .filter(|e| e.path().extension().is_some_and(|x| x == "mp4"))
-            .filter_map(|e| e.metadata().ok()?.modified().ok().map(|t| (t, e.path())))
-            .max()
-    }
+    fn newest_clip() -> Option<PathBuf> { library::all_clips().into_iter().next() }
     pub(crate) fn extras_tick(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::L)) {
-            if let Some((_, p)) = Self::newest_clip() { (self.page, self.filter, self.viewing) = (0, 0, None); self.open(&p); }
-        }
-        if self.checked.is_some_and(|t| t.elapsed().as_secs() < 2) { return }
-        self.checked = Some(std::time::Instant::now());
-        if opt("autocopy", "off") != "on" { self.copied = None; return }
-        let Some((at, path)) = Self::newest_clip() else { return };
-        // wait until the recorder has stopped writing, and never copy a clip from before this was turned on
-        if at.elapsed().map_or(true, |d| d.as_secs() < 2) { return }
-        if self.copied.replace(at).is_some_and(|old| at > old) && path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Replay")) {
-            self.msg = match copy_file(&path) { Ok(()) => "New clip copied".into(), Err(e) => e };
+            if let Some(p) = Self::newest_clip() { (self.page, self.filter, self.viewing) = (0, 0, None); self.open(&p); }
         }
     }
     pub(crate) fn sign_in(&mut self) {
@@ -151,9 +137,9 @@ impl App {
             });
         });
         card(ui, "Clips", |ui| {
-            for (name, label, hint) in [("autocopy", "Copy new clips", "Paste straight into a chat with Ctrl+V. Needs wl-clipboard"), ("restart", "Restart replay after a crash", "Starts the recorder again, at most once every 30 seconds")] {
+            for (name, label, hint) in [("smart_names", "Smart clip names", "Names clips by game, date and time"), ("autocopy", "Copy new clips", "Paste straight into a chat with Ctrl+V. Needs wl-clipboard"), ("restart", "Restart replay after a crash", "Starts the recorder again, at most once every 30 seconds")] {
                 row(ui, label, hint, |ui| {
-                    let on = opt(name, "off") == "on";
+                    let on = opt(name, if name == "smart_names" { "on" } else { "off" }) == "on";
                     if switch(ui, on) { if let Err(e) = set_opt(name, if on { "off" } else { "on" }) { self.msg = e } }
                 });
             }

@@ -18,6 +18,9 @@ mod icons;
 mod account;
 mod general;
 mod update;
+mod edit;
+mod library;
+mod panels;
 use voice::listen;
 use player::{Player, GREEN, LINE};
 fn home() -> PathBuf { env::var_os("HOME").map(PathBuf::from).unwrap_or_default() }
@@ -59,29 +62,32 @@ fn thumb(p: &PathBuf) -> Option<egui::ColorImage> {
 fn duration(p: &PathBuf) -> f64 {
     Command::new("ffprobe").args(["-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(p).output().ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok()).unwrap_or(0.0)
 }
-fn save() -> Result<(), String> { save_last(0) }
+type Saving = std::thread::JoinHandle<()>;
+fn save() -> Result<Saving, String> { save_last(0) }
 /// gpu-screen-recorder: USR1 saves the whole buffer, SIGRTMIN+1..3 (35..37 on glibc) the last 10, 30, 60 s.
 fn save_signal(secs: u32) -> &'static str { match secs { 10 => "-35", 30 => "-36", 60 => "-37", _ => "-USR1" } }
-fn save_last(secs: u32) -> Result<(), String> {
+fn save_last(secs: u32) -> Result<Saving, String> {
     let pid = fs::read_to_string(pid_file()).map_err(|_| "Replay is not running")?;
     let pid: u32 = pid.trim().parse().map_err(|_| "Bad pid file")?;
     // guard against a reused pid
     let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
     if !comm.starts_with("gpu-screen") { return Err("Replay is not running".into()); }
+    let before = library::recordings();
     let ok = Command::new("kill").args([save_signal(secs), &pid.to_string()]).status().map_err(|e| e.to_string())?.success();
     if !ok { return Err("Could not signal recorder".into()); }
-    games::log();
-    if extra::opt("notify", "on") == "on" { extra::toast("Clip saved", &format!("Clipped last {} seconds", if secs > 0 { secs } else { parse(&fs::read_to_string(conf()).unwrap_or_default()).secs })) }
     if extra::opt("sound", "on") == "on" { extra::beep() }
-    Ok(())
+    let shown = if secs > 0 { secs } else { extra::opt("active_secs", "60").parse().unwrap_or(60) };
+    Ok(std::thread::spawn(move || library::finish_save(before, shown)))
 }
 
 #[derive(Default)]
-struct App { up: update::State, picked: Vec<PathBuf>, caption: [String; 2], checked: Option<std::time::Instant>, copied: Option<std::time::SystemTime>, restarted: Option<std::time::Instant>, welcome: bool, linking: Option<mpsc::Receiver<Result<(), String>>>, profile: Option<account::Profile>, avatar: Option<egui::TextureHandle>, oldest: bool, tour: Option<usize>, spots: Vec<egui::Rect>, game: Option<games::Game>, looked: Option<std::time::Instant>, discord: discord::Presence, editing: Option<snip::Snip>, tags: HashMap<PathBuf, String>, rec: Option<Child>, job: Option<Child>, cfg: Option<Cfg>, manual: bool, paused: bool, voice: Option<Child>, monitors: Vec<String>, devices: Vec<String>, query: String, thumbs: HashMap<PathBuf, Option<(egui::TextureHandle, f64)>>, tab: u8, filter: u8, by_size: bool, rename: String, logo: Option<egui::TextureHandle>, mini: bool, keys: Vec<String>, folder: String, cache: Vec<PathBuf>, scanned: Option<std::time::Instant>, born: Option<std::time::Instant>, capture: Option<usize>, renaming: Option<(PathBuf, String)>, phrases: String, precise: bool, mute: bool, speed: u8, aspect: u8, res: u8, fade: bool, etab: u8, wave: Vec<f32>, hit: Option<std::time::Instant>, phrase_new: String, since: Option<std::time::Instant>, paused_at: Option<std::time::Instant>, rec_file: Option<PathBuf>, marks: Vec<f64>, ripple: Option<std::time::Instant>, viewing: Option<(PathBuf, egui::TextureHandle)>, actual: bool, rx: Option<mpsc::Receiver<(PathBuf, egui::ColorImage, f64)>>, player: Option<Player>, page: u8, level: f32, heard: String, mic_rx: Option<mpsc::Receiver<String>>, msg: String, confirm: bool }
+struct App { palette: Option<(String, usize)>, numbers: Option<panels::Numbers>, meta: HashMap<PathBuf, (u64, std::time::SystemTime)>, favs: Vec<String>, bad: std::collections::HashSet<PathBuf>, thumb_tx: Option<mpsc::Sender<PathBuf>>, pending: usize, hover: Option<library::Hover>, game_rx: Option<mpsc::Receiver<Option<games::Game>>>, low: Option<f64>, disk_at: Option<std::time::Instant>, missing: bool, missing_at: Option<std::time::Instant>, clips_saved: u32, text_new: String, text_pos: usize, signature: bool, up: update::State, picked: Vec<PathBuf>, caption: [String; 2], restarted: Option<std::time::Instant>, welcome: bool, linking: Option<mpsc::Receiver<Result<(), String>>>, profile: Option<account::Profile>, avatar: Option<egui::TextureHandle>, oldest: bool, tour: Option<usize>, spots: Vec<egui::Rect>, game: Option<games::Game>, discord: discord::Presence, editing: Option<snip::Snip>, tags: HashMap<PathBuf, String>, rec: Option<Child>, job: Option<Child>, cfg: Option<Cfg>, manual: bool, paused: bool, voice: Option<Child>, monitors: Vec<String>, devices: Vec<String>, query: String, thumbs: HashMap<PathBuf, Option<(egui::TextureHandle, f64)>>, tab: u8, filter: u8, by_size: bool, rename: String, logo: Option<egui::TextureHandle>, mini: bool, keys: Vec<String>, folder: String, cache: Vec<PathBuf>, scanned: Option<std::time::Instant>, born: Option<std::time::Instant>, capture: Option<usize>, renaming: Option<(PathBuf, String)>, phrases: String, precise: bool, mute: bool, speed: u8, aspect: u8, res: u8, fade: bool, etab: u8, wave: Vec<f32>, hit: Option<std::time::Instant>, phrase_new: String, since: Option<std::time::Instant>, paused_at: Option<std::time::Instant>, rec_file: Option<PathBuf>, marks: Vec<f64>, ripple: Option<std::time::Instant>, viewing: Option<(PathBuf, egui::TextureHandle)>, actual: bool, rx: Option<mpsc::Receiver<library::Thumb>>, player: Option<Player>, page: u8, level: f32, heard: String, mic_rx: Option<mpsc::Receiver<String>>, msg: String, confirm: bool }
 
 impl App {
     fn start(&mut self, manual: bool) {
-        let (dir, c) = (folders::sub("Clips"), self.cfg.clone().unwrap());
+        let dir = folders::sub("Clips");
+        let c = panels::effective(&self.cfg.clone().unwrap(), self.game.as_ref().map(|g| g.name.as_str()));
+        let _ = extra::set_opt("active_secs", &c.secs.to_string());
         let audio = [c.desktop.as_str(), c.mic.as_str()].into_iter().filter(|d| *d != "off").collect::<Vec<_>>().join("|");
         let mut cmd = Command::new("gpu-screen-recorder");
         cmd.args(["-w", &c.monitor, "-k", &c.codec, "-c", "mp4", "-f", &c.fps.to_string(), "-fallback-cpu-encoding", "yes"]);
@@ -134,8 +140,10 @@ impl Drop for App { fn drop(&mut self) { self.stop(); if self.voice.is_some() { 
 
 mod ui;
 
+fn wait(h: Saving) { let _ = h.join(); }
+
 fn main() -> eframe::Result {
-    let run = match env::args().nth(1).as_deref() { Some("version") => { println!("{}", update::VERSION); Some(Ok(())) } Some("save") => Some(save()), Some("save10") => Some(save_last(10)), Some("save30") => Some(save_last(30)), Some("save60") => Some(save_last(60)), Some("shot") => Some(snip::run(false, env::args().nth(2))), Some("edit") => Some(snip::run(true, env::args().nth(2))), Some(c @ ("record" | "replay" | "bookmark")) => Some(fs::write(extra::cmd_file(), c).map_err(|e| e.to_string())), Some("listen") => Some(listen()), Some("discord") => Some(discord::check()), _ => None };
+    let run = match env::args().nth(1).as_deref() { Some("version") => { println!("{}", update::VERSION); Some(Ok(())) } Some("save") => Some(save().map(wait)), Some("save10") => Some(save_last(10).map(wait)), Some("save30") => Some(save_last(30).map(wait)), Some("save60") => Some(save_last(60).map(wait)), Some("shot") => Some(snip::run(false, env::args().nth(2))), Some("edit") => Some(snip::run(true, env::args().nth(2))), Some(c @ ("record" | "replay" | "bookmark")) => Some(fs::write(extra::cmd_file(), c).map_err(|e| e.to_string())), Some("listen") => Some(listen()), Some("discord") => Some(discord::check()), _ => None };
     if let Some(r) = run {
         if let Err(e) = r { eprintln!("{e}"); std::process::exit(1) }
         return Ok(());

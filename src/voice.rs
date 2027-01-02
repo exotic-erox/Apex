@@ -53,30 +53,36 @@ pub fn listen() -> Result<(), String> {
     let mut rec = match &model { Some(m) => Some(Ear::new(new_rec(m)?, phrases.clone())), None => None };
     let cooldown = Duration::from_secs(opt("cooldown", "8").parse().unwrap_or(8));
     let extra = Duration::from_secs(opt("post", "3").parse().unwrap_or(3));
-    let (gain, clap_at, bar) = match opt("sens", "normal").as_str() { "low" => (1, 22000, 0.92), "high" => (3, 9000, 0.65), _ => (2, 15000, 0.82) };
-    let mut floor = 1000.0f32;
-    let (mut last, mut quiet, mut first) = (None::<Instant>, true, None::<Instant>);
+    let (gain, clap_at, bar) = match opt("sens", "normal").as_str() { "low" => (1, 22000, 0.97), "high" => (3, 9000, 0.90), _ => (2, 15000, 0.94) };
+    let mut claps = Claps::new(clap_at);
+    let mut recent: std::collections::VecDeque<i16> = Default::default();
+    let mut last = None::<Instant>;
     loop {
         let (pcm, peak) = read(&mut mic)?;
         println!("L {peak}");
         // lift quiet mics before recognition
         let loud_pcm: Vec<i16> = pcm.iter().map(|x| x.saturating_mul(gain)).collect();
-        let mut sure = None;
+        recent.extend(loud_pcm.iter().copied());
+        recent.drain(..recent.len().saturating_sub(64_000));
+        let (mut sure, mut said) = (None, String::new());
         let fired = match &mut rec {
             Some(ear) => match ear.feed(&loud_pcm) {
-                Some(score) if score >= bar => { sure = Some(score); true }
-                Some(score) => { println!("H not sure enough ({:.0}%), no clip", score * 100.0); false }
+                Some(score) => {
+                    // second opinion with the full vocabulary, which can't be forced into your phrases
+                    let free = model.as_ref().and_then(|m| vosk::Recognizer::new(m, 16000.0)).map(|mut r| {
+                        let _ = r.accept_waveform(recent.make_contiguous());
+                        r.final_result().single().map(|x| x.text.to_string()).unwrap_or_default()
+                    }).unwrap_or_default();
+                    recent.clear();
+                    let why = if score < bar { Some(format!("Skipped, needs {:.0}%", bar * 100.0)) } else if !phrases.iter().any(|p| similar(&free, p) >= 0.72) { Some("Skipped, second check disagreed".into()) } else { None };
+                    match why {
+                        Some(why) => { println!("H {why} ({:.0}%)", score * 100.0); crate::panels::log_voice(Some(score), &free, &why); false }
+                        None => { (sure, said) = (Some(score), free); true }
+                    }
+                }
                 None => false,
             },
-            None => {
-                // a clap must stand out from the room's own noise
-                let loud = peak > clap_at && peak as f32 > floor * 4.0;
-                floor = floor * 0.95 + peak as f32 * 0.05;
-                let mut two = false;
-                if loud && quiet { two = first.is_some_and(|t| (150..900).contains(&t.elapsed().as_millis())); first = (!two).then(Instant::now); }
-                quiet = !loud;
-                two
-            }
+            None => claps.feed(&pcm),
         };
         if !fired || last.is_some_and(|t| t.elapsed() < cooldown) { continue }
         last = Some(Instant::now());
@@ -85,10 +91,13 @@ pub fn listen() -> Result<(), String> {
             // give the desktop recogniser time to catch up before deciding
             std::thread::sleep(Duration::from_millis(1500));
             let e = echo.load(Ordering::Relaxed);
-            if e != 0 && e + 4000 > at { println!("H ignored: it came from your speakers"); return }
+            if e != 0 && e + 4000 > at { println!("H ignored: it came from your speakers"); crate::panels::log_voice(sure, &said, "Skipped, came from your speakers"); return }
             println!("H clip trigger{}", sure.map_or(String::new(), |s| format!(" ({:.0}% sure)", s * 100.0)));
             std::thread::sleep(extra);
-            if let Err(e) = save() { eprintln!("{e}") }
+            match save() {
+                Ok(h) => { crate::panels::log_voice(sure, &said, "Clipped"); let _ = h.join(); }
+                Err(e) => { crate::panels::log_voice(sure, &said, &e); eprintln!("{e}") }
+            }
         });
     }
 }
@@ -114,6 +123,67 @@ impl Ear {
         if !done { self.rec.reset() }
         score
     }
+}
+/// How closely `phrase` appears somewhere inside `heard`, ignoring spaces: 1.0 is exact.
+#[allow(dead_code)]
+fn similar(heard: &str, phrase: &str) -> f32 {
+    let clean = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<Vec<char>>();
+    let (h, p) = (clean(heard), clean(phrase));
+    if p.is_empty() { return 0.0 }
+    let mut col: Vec<usize> = (0..=p.len()).collect();
+    let mut best = p.len();
+    for c in h {
+        let mut diag = col[0];
+        for i in 1..=p.len() {
+            let next = (diag + (p[i - 1] != c) as usize).min(col[i] + 1).min(col[i - 1] + 1);
+            diag = col[i];
+            col[i] = next;
+        }
+        best = best.min(col[p.len()]);
+    }
+    1.0 - best as f32 / p.len() as f32
+}
+/// Two short, sharp, similar sounds 0.2 to 0.7 s apart, fed in 0.1 s pieces.
+#[allow(dead_code)]
+struct Claps { at: u16, floor: f32, n: u64, pending: Option<(u64, u16)>, first: Option<(u64, u16)>, quiet: bool }
+#[allow(dead_code)]
+impl Claps {
+    fn new(at: u16) -> Self { Claps { at, floor: 1000.0, n: 0, pending: None, first: None, quiet: true } }
+    fn feed(&mut self, pcm: &[i16]) -> bool {
+        self.n += 1;
+        let peak = pcm.iter().map(|x| x.unsigned_abs()).max().unwrap_or(0);
+        let rms = (pcm.iter().map(|&x| (x as f32).powi(2)).sum::<f32>() / pcm.len().max(1) as f32).sqrt();
+        let loud = peak > self.at && peak as f32 > self.floor * 5.0;
+        let mut hit = false;
+        if let Some((began, top)) = self.pending {
+            if (peak as f32) < top as f32 * 0.35 {
+                self.pending = None;
+                match self.first {
+                    Some((f, other)) if (2..=7).contains(&(began - f)) && top.max(other) as f32 <= top.min(other) as f32 * 2.5 => { hit = true; self.first = None; }
+                    _ => self.first = Some((began, top)),
+                }
+            } else if self.n - began > 1 { (self.pending, self.first) = (None, None); }
+        } else if loud && self.quiet && peak as f32 > rms * 3.5 {
+            self.pending = Some((self.n, peak));
+        }
+        self.quiet = !loud;
+        self.floor = self.floor * 0.95 + peak.min(self.at) as f32 * 0.05;
+        hit
+    }
+}
+#[test]
+fn second_check_needs_the_whole_phrase() {
+    assert!(similar("a pex clip that", "apex clip that") > 0.9 && similar("okay apex clip that now", "apex clip that") == 1.0);
+    assert!(similar("clip that", "apex clip that") < 0.72 && similar("i picked it up", "apex clip that") < 0.72);
+}
+#[test]
+fn only_two_sharp_claps_count() {
+    let clap = || { let mut v = vec![100i16; 1600]; v[10..60].fill(25000); v };
+    let (still, talk) = (vec![100i16; 1600], vec![25000i16; 1600]);
+    let run = |seq: &[&Vec<i16>]| { let mut c = Claps::new(15000); seq.iter().fold(false, |h, s| c.feed(s) | h) };
+    let one = clap();
+    assert!(run(&[&still, &one, &still, &still, &one, &still]));
+    assert!(!run(&[&still, &one, &still, &still]) && !run(&[&still, &talk, &talk, &talk, &still, &talk, &still]));
 }
 #[allow(dead_code)]
 fn contains(heard: &str, phrase: &str) -> bool { format!(" {heard} ").contains(&format!(" {phrase} ")) }
